@@ -1,0 +1,45 @@
+name: RDP via Tailscale
+
+on:
+  workflow_dispatch: # يتيح لك تشغيله يدوياً بالضغط على زر
+
+jobs:
+  build:
+    runs-on: windows-latest # يستخدم جهاز Windows من GitHub
+    timeout-minutes: 360 # أقصى مدة تشغيل (6 ساعات)
+
+    steps:
+    - name: تفعيل سطح المكتب البعيد (RDP)
+      run: |
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "P@ssw0rd!" -Force) # تغيير كلمة السر هنا
+
+    - name: تحميل وتثبيت Tailscale
+      run: |
+        Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe" -OutFile "tailscale-setup.exe"
+        Start-Process -FilePath "tailscale-setup.exe" -ArgumentList "/quiet" -Wait
+
+    - name: ربط الجهاز بشبكة Tailscale
+      env:
+        TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTH_KEY }} # يستخدم المفتاح السري
+      run: |
+        & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey=$env:TAILSCALE_AUTHKEY --hostname=github-rdp
+        Start-Sleep -Seconds 10 # مهلة قصيرة لالتقاط الـ IP
+        $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+        echo "TAILSCALE_IP=$tsIP" >> $env:GITHUB_ENV
+
+    - name: عرض بيانات الاتصال
+      run: |
+        Write-Host "===================="
+        Write-Host "جاهز للاتصال عبر RDP"
+        Write-Host "---------------------"
+        Write-Host "عنوان IP في Tailscale: $env:TAILSCALE_IP"
+        Write-Host "اسم المستخدم: runneradmin"
+        Write-Host "كلمة السر: P@ssw0rd!"
+        Write-Host "===================="
+        # هذه الحلقة تبقي الجهاز شغالاً
+        while ($true) {
+            Write-Host "الجهاز يعمل... اضغط على Cancel لايقافه"
+            Start-Sleep -Seconds 120
+        }
